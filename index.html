@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Flappy AVELL - Toxic Mode</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050505;
+            font-family: 'Arial Black', sans-serif;
+            display: flex;
+            justify_content: center;
+            align-items: center;
+            height: 100vh;
+            user-select: none;
+            touch-action: none;
+            overflow: hidden;
+        }
+        
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            border: 10px solid #333;
+            border-radius: 15px;
+            box-shadow: 0 0 50px rgba(0,0,0,0.9);
+            overflow: hidden;
+            background-color: #000;
+        }
+        
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        
+        #selection-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.95);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            z-index: 10;
+        }
+        
+        .character-options {
+            display: flex;
+            gap: 20px;
+            margin-top: 30px;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .char-select {
+            position: relative;
+            width: 80px;
+            height: 80px;
+            border: 3px solid white;
+            border-radius: 20px;
+            cursor: pointer;
+            background-color: #222;
+            padding: 8px;
+            transition: transform 0.2s;
+        }
+        
+        .char-select:hover {
+            transform: scale(1.1);
+            border-color: #39FF14;
+            box-shadow: 0 0 15px #39FF14;
+        }
+        
+        .char-select img { width: 100%; height: 100%; object-fit: contain; }
+
+        .secret-hidden { display: none !important; }
+        .new-unlocked {
+            animation: glowAnim 1.5s infinite alternate;
+            border-color: gold;
+        }
+        @keyframes glowAnim {
+            from { box-shadow: 0 0 10px gold; }
+            to { box-shadow: 0 0 30px gold; transform: scale(1.05); }
+        }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="selection-screen">
+        <h1 style="font-size: 32px; margin-bottom: 10px; text-align: center; color: #39FF14; text-shadow: 0 0 10px #39FF14;">KARAKTER SEÇ</h1>
+        <p id="menu-msg" style="font-size: 14px; color: #ccc;">Favori kuşunu seç</p>
+        <p id="menu-highscore" style="font-size: 16px; color: gold; margin-top: 10px;">En Yüksek Skor: 0</p>
+        
+        <div class="character-options">
+            <div class="char-select" onclick="selectCharacter(1)">
+                <img src="kus1.png" alt="Kuş 1">
+            </div>
+            
+            <div class="char-select" onclick="selectCharacter(2)">
+                <img src="kus2.png" alt="Kuş 2">
+            </div>
+
+            <div id="char-btn-3" class="char-select secret-hidden" onclick="selectCharacter(3)">
+                <img src="kus3.png" alt="Gizli" onerror="this.src='kus1.png'">
+                <div style="position:absolute; top:-25px; left:0; width:100%; text-align:center; color:gold; font-size:10px; font-weight:bold;">YENİ!</div>
+            </div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const selectionScreen = document.getElementById("selection-screen");
+    const menuHighScoreTxt = document.getElementById("menu-highscore");
+    const menuMsg = document.getElementById("menu-msg");
+    const charBtn3 = document.getElementById("char-btn-3");
+
+    let highScore = localStorage.getItem("avell_highscore") || 0;
+    
+    function checkSecretCharacter() {
+        menuHighScoreTxt.innerHTML = "En Yüksek Skor: " + highScore;
+        if (highScore >= 50) {
+            charBtn3.classList.remove("secret-hidden");
+            charBtn3.classList.add("new-unlocked");
+            menuMsg.innerHTML = "Gizli karakter açıldı!";
+            menuMsg.style.color = "gold";
+        } else {
+            charBtn3.classList.add("secret-hidden");
+            menuMsg.innerHTML = "50 puanda sürpriz var...";
+            menuMsg.style.color = "#ccc";
+        }
+    }
+    checkSecretCharacter();
+
+    let buildings = [];
+    let stars = [];
+    function initBackground() {
+        buildings = [];
+        let currentX = 0;
+        while (currentX < canvas.width + 100) {
+            let width = Math.random() * 40 + 30; 
+            let height = Math.random() * 150 + 50; 
+            buildings.push({ x: currentX, w: width, h: height });
+            currentX += width;
+        }
+        stars = [];
+        for(let i=0; i<30; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * (canvas.height/2),
+                r: Math.random() * 1.5
+            });
+        }
+    }
+    initBackground();
+
+    function drawCityBackground() {
+        let gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        gradient.addColorStop(0, "#050510"); 
+        gradient.addColorStop(1, "#000000"); 
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = "#fffee0"; ctx.shadowBlur = 20; ctx.shadowColor = "#fffee0";
+        ctx.beginPath(); ctx.arc(canvas.width - 60, 60, 25, 0, Math.PI * 2); ctx.fill();
+        ctx.shadowBlur = 0; 
+
+        ctx.fillStyle = "white";
+        for(let s of stars) {
+            ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+        }
+
+        ctx.fillStyle = "#111"; ctx.strokeStyle = "#222"; 
+        for (let b of buildings) {
+            let bY = canvas.height - b.h;
+            ctx.fillRect(b.x, bY, b.w, b.h);
+            ctx.strokeRect(b.x, bY, b.w, b.h);
+            ctx.fillStyle = "#222"; 
+            if(Math.random() > 0.96) ctx.fillStyle = "#555"; 
+            ctx.fillRect(b.x + 5, bY + 10, b.w - 10, 5); 
+            ctx.fillStyle = "#111"; 
+        }
+
+        if (state.current == state.game) {
+            let bgSpeed = gameSpeed * 0.3; 
+            for (let b of buildings) { b.x -= bgSpeed; }
+            if (buildings[0].x + buildings[0].w < 0) {
+                let firstB = buildings.shift(); 
+                let newW = Math.random() * 40 + 30;
+                let newH = Math.random() * 150 + 50;
+                let lastB = buildings[buildings.length - 1];
+                buildings.push({ x: lastB.x + lastB.w, w: newW, h: newH });
+            }
+        }
+    }
+
+    const SES_ZIPLA = new Audio("zipla.mp3");
+    const SES_PUAN = new Audio("puan.mp3");
+    const SES_AVELL = new Audio("avell.mp3");
+    const SES_SEVIYE = new Audio("seviye.mp3");
+    // YENİ SES TANIMLANDI
+    const SES_GAY = new Audio("gay.mp3");
+
+    function sesiKlonlaVeCal(audioDosyasi) {
+        let kopyaSes = audioDosyasi.cloneNode(true);
+        kopyaSes.volume = 1.0; 
+        kopyaSes.play().catch(e => {});
+    }
+
+    const birdImg1 = new Image(); birdImg1.src = "kus1.png";
+    const birdImg2 = new Image(); birdImg2.src = "kus2.png";
+    const birdImg3 = new Image(); birdImg3.src = "kus3.png"; 
+    
+    let selectedBird = 1; 
+    let frames = 0;
+    let gameSpeed = 1.5; 
+
+    const state = {
+        current: 0,
+        select: 0,
+        getReady: 1,
+        game: 2,
+        over: 3
+    }
+
+    function selectCharacter(num) {
+        selectedBird = num;
+        state.current = state.getReady;
+        selectionScreen.classList.add("hidden");
+        SES_ZIPLA.play().catch(e => {}); 
+    }
+
+    function action() {
+        switch(state.current){
+            case state.getReady:
+                state.current = state.game;
+                SES_ZIPLA.currentTime = 0; SES_ZIPLA.play();
+                break;
+            case state.game:
+                bird.flap();
+                SES_ZIPLA.currentTime = 0; SES_ZIPLA.play();
+                break;
+            case state.over:
+                bird.speedReset();
+                pipes.reset();
+                score.reset();
+                state.current = state.select;
+                selectionScreen.classList.remove("hidden");
+                checkSecretCharacter(); 
+                initBackground(); 
+                break;
+        }
+    }
+
+    canvas.addEventListener("click", action);
+    window.addEventListener("keydown", function(e){
+        if(e.code === "Space") action();
+    });
+
+    const bird = {
+        x : 50,
+        y : 150,
+        w : 36,
+        h : 26,
+        radius : 13,
+        speed : 0,
+        gravity : 0.1, 
+        jump : 3.2,     
+        
+        draw : function(){
+            let imgToDraw;
+            if (selectedBird === 1) imgToDraw = birdImg1;
+            else if (selectedBird === 2) imgToDraw = birdImg2;
+            else imgToDraw = birdImg3;
+
+            if (imgToDraw.complete && imgToDraw.naturalHeight !== 0) {
+                ctx.drawImage(imgToDraw, this.x - this.w/2, this.y - this.h/2, this.w, this.h);
+            } else {
+                ctx.fillStyle = "yellow";
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+            }
+        },
+        
+        flap : function(){
+            this.speed = - this.jump;
+        },
+        
+        update : function(){
+            if(state.current === state.select) return;
+
+            if(state.current === state.getReady){
+                this.y = canvas.height / 2 - 50; 
+            } else {
+                this.speed += this.gravity;
+                this.y += this.speed;
+            }
+
+            // YER ÇARPIŞMASI
+            if(this.y + this.radius >= canvas.height){
+                this.y = canvas.height - this.radius;
+                if(state.current == state.game){
+                    // --- CEZALI SES MANTIĞI ---
+                    if (score.value < 10) {
+                        SES_GAY.play().catch(e => {});
+                    } else {
+                        SES_AVELL.play().catch(e => {});
+                    }
+                    state.current = state.over;
+                }
+            }
+            if(this.y - this.radius <= 0){
+                this.y = 0 + this.radius;
+            }
+        },
+        speedReset : function(){ this.speed = 0; }
+    }
+
+    const pipes = {
+        position : [],
+        w : 60,
+        h : 600, 
+        gap : 170, 
+        capHeight: 30,
+        spawnDistance: 240, 
+        
+        draw : function(){
+            for(let i = 0; i < this.position.length; i++){
+                let p = this.position[i];
+                let topPipeY = p.y - this.h;
+                let bottomPipeY = p.y + p.gap;
+                
+                let gradient = ctx.createLinearGradient(p.x, 0, p.x + this.w, 0);
+                gradient.addColorStop(0, "#003300");    
+                gradient.addColorStop(0.2, "#39FF14");  
+                gradient.addColorStop(0.5, "#006400");  
+                gradient.addColorStop(0.8, "#003300");  
+                gradient.addColorStop(1, "#001100");    
+                
+                ctx.fillStyle = gradient;
+                ctx.fillRect(p.x + 5, topPipeY, this.w - 10, this.h); 
+                ctx.fillRect(p.x + 5, bottomPipeY + this.capHeight, this.w - 10, this.h); 
+
+                let capGradient = ctx.createLinearGradient(p.x, 0, p.x + this.w, 0);
+                capGradient.addColorStop(0, "#111");
+                capGradient.addColorStop(0.5, "#39FF14");
+                capGradient.addColorStop(1, "#111");
+                ctx.fillStyle = capGradient;
+
+                ctx.fillRect(p.x, p.y - this.capHeight, this.w, this.capHeight);
+                ctx.fillRect(p.x, bottomPipeY, this.w, this.capHeight);
+
+                ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+                ctx.strokeRect(p.x, p.y - this.capHeight, this.w, this.capHeight);
+                ctx.strokeRect(p.x, bottomPipeY, this.w, this.capHeight);
+                
+                ctx.shadowBlur = 15; ctx.shadowColor = "#39FF14"; ctx.fillStyle = "#39FF14";
+                ctx.fillRect(p.x + 2, p.y - 2, this.w - 4, 2);
+                ctx.fillRect(p.x + 2, bottomPipeY, this.w - 4, 2);
+                ctx.shadowBlur = 0; 
+            }
+        },
+        
+        update : function(){
+            if(state.current !== state.game) return;
+            
+            let addPipe = false;
+            if (this.position.length === 0) {
+                addPipe = true;
+            } else {
+                let lastPipe = this.position[this.position.length - 1];
+                if (canvas.width - lastPipe.x >= this.spawnDistance) {
+                    addPipe = true;
+                }
+            }
+
+            if(addPipe){
+                let minPipeVisible = 50; 
+                let maxGapY = canvas.height - minPipeVisible - this.gap;
+                let minGapY = minPipeVisible;
+                let randomGapY = Math.random() * (maxGapY - minGapY) + minGapY;
+                
+                this.position.push({
+                    x : canvas.width,
+                    y : randomGapY, 
+                    gap: this.gap   
+                });
+            }
+            
+            for(let i = 0; i < this.position.length; i++){
+                let p = this.position[i];
+                p.x -= gameSpeed;
+                
+                let bottomPipeY = p.y + p.gap;
+                
+                // BORU ÇARPIŞMASI
+                if(bird.x + bird.radius > p.x && bird.x - bird.radius < p.x + this.w){
+                    if(bird.y - bird.radius < p.y || bird.y + bird.radius > bottomPipeY){
+                        if(state.current == state.game) {
+                             // --- CEZALI SES MANTIĞI ---
+                             if (score.value < 10) {
+                                SES_GAY.play().catch(e => {});
+                            } else {
+                                SES_AVELL.play().catch(e => {});
+                            }
+                            state.current = state.over;
+                        }
+                    }
+                }
+                
+                if(p.x + this.w <= 0){
+                    this.position.shift();
+                    score.value += 1;
+                    
+                    // --- SKOR SESİ (SADECE 25'TE ÇAL) ---
+                    if (score.value % 25 === 0) {
+                        // Her 25 puanda (25, 50, 75...) özel ses
+                        sesiKlonlaVeCal(SES_SEVIYE);
+                    } else {
+                        // Diğerlerinde normal puan sesi
+                        sesiKlonlaVeCal(SES_PUAN);
+                    }
+                    
+                    if(score.value % 5 === 0) gameSpeed += 0.4;
+                    if(score.value % 10 === 0 && this.gap > 100) this.gap -= 5;
+                    
+                    if(score.value > highScore){
+                        highScore = score.value;
+                        localStorage.setItem("avell_highscore", highScore);
+                    }
+                }
+            }
+        },
+        
+        reset : function(){ 
+            this.position = []; 
+            gameSpeed = 1.5; 
+            this.gap = 170; 
+        }
+    }
+
+    const score = {
+        value : 0,
+        draw : function(){
+            ctx.fillStyle = "#FFF";
+            ctx.strokeStyle = "#000";
+            
+            if(state.current == state.game){
+                ctx.lineWidth = 2;
+                ctx.font = "50px Arial Black";
+                ctx.fillText(this.value, canvas.width/2 - 15, 80);
+                
+            } else if(state.current == state.over){
+                ctx.font = "bold 50px Arial Black";
+                ctx.fillStyle = "red";
+                ctx.textAlign = "center"; 
+                ctx.fillText("AVELL!!!", canvas.width/2, 200);
+                
+                ctx.fillStyle = "white";
+                ctx.font = "30px Arial Black";
+                ctx.fillText("Skor: " + this.value, canvas.width/2, 260);
+                
+                ctx.fillStyle = "gold";
+                ctx.font = "20px Arial Black";
+                ctx.fillText("Rekor: " + highScore, canvas.width/2, 300);
+                
+                ctx.font = "14px Arial";
+                ctx.fillStyle = "#ccc";
+                ctx.fillText("Menüye dönmek için tıkla", canvas.width/2, 360);
+                ctx.textAlign = "start";
+            }
+        },
+        reset : function(){ this.value = 0; }
+    }
+
+    function draw(){
+        drawCityBackground();
+        pipes.draw();
+        if(state.current != state.select) bird.draw();
+        score.draw();
+        
+        if(state.current == state.getReady){
+             ctx.fillStyle = "white";
+             ctx.font = "24px Arial Black";
+             ctx.textAlign = "center";
+             ctx.fillText("BAŞLA!", canvas.width/2, 300);
+             ctx.textAlign = "start";
+        }
+    }
+
+    function loop(){
+        bird.update();
+        pipes.update();
+        draw();
+        frames++;
+        requestAnimationFrame(loop);
+    }
+    
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function() {
+            navigator.serviceWorker.register('./sw.js').catch(function(err) {});
+        });
+    }
+
+    loop();
+</script>
+</body>
+</html>
